@@ -1,0 +1,5 @@
+{
+  "name": "raio-x-tokens",
+  "owner": { "name": "henneverton" },
+  "plugins": [{ "name": "raio-x-tokens", "source": "./" }]
+}
