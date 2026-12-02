@@ -109,7 +109,6 @@ export const register: Register = on => {
       name: 'tokens',
       description: 'Abre o Raio-X de Tokens: limites, semana, pastas, chats e dicas',
     })
-    void $.ui.open({ id: PANE, title: TITLE })
     // a leitura dos históricos roda em segundo plano e se repete a cada 10 min
     $.clock.after(2_000, () => void rescan($))
     $.clock.every(10 * 60_000, () => void rescan($))
