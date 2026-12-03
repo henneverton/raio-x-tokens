@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 import { advise, emptyUsage } from '../hooks/advice'
 import { buildReport, newFile, parseLines } from '../hooks/week'
@@ -158,4 +158,21 @@ test('faixa e painel cheios desenham em todas as superfícies', async ($, on) =>
     expect((await c.find({ type: 'Box' }))?.text ?? '').toMatch(/Sugestões para reduzir/)
     await c.unmount()
   }
+})
+
+test('uma conversa nova já mostra a semana medida por outra conversa', async ($, on) => {
+  mock.clock(on)
+  // o que outra conversa guardou: limites que ainda não renovaram
+  mock.store(on, {
+    limits: [{ kind: 'seven_day', percentUsed: 68, resetsAt: '2099-12-05T09:00:00Z' }],
+  })
+  on('command.register', () => ({ value: { command: 'tokens' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop', props: { ...BAND.props, maxRows: 6 } })
+  const text = (await ui.find({ type: 'Box' }))?.text ?? ''
+  expect(text).toMatch(/68%/)
+  expect(text).toMatch(/32% livre/)
+  await ui.unmount()
 })

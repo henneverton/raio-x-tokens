@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Limit, Named, Snapshot, Totals } from '../types'
+import type { Limit, Named, Snapshot, Totals, WeekReport } from '../types'
 import { emptyUsage, sumTotals } from './advice'
 import { band, chatTab, paneHeader, weekTab } from './ui'
 import type { Els } from './ui'
@@ -32,7 +32,31 @@ const baseName = (p: string) => p.split(/[\\/]/).filter(Boolean).slice(-2).join(
 
 async function saveLimits($: EngineInterface, list: readonly Limit[]) {
   if (list.length === 0) return
-  await update($, limits, () => list.map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt })))
+  const clean = list.map(l => ({ kind: l.kind, percentUsed: l.percentUsed, resetsAt: l.resetsAt }))
+  await update($, limits, () => clean)
+  // os limites são da conta, não da conversa: ficam guardados para todas as conversas
+  await $.store.set('limits', clean)
+}
+
+/** Uma janela cuja renovação já passou não vale mais. */
+const isCurrent = (l: Limit, now: number) => {
+  const reset = l.resetsAt ? Date.parse(l.resetsAt) : NaN
+
+  return !Number.isFinite(reset) || reset > now
+}
+
+/** Carrega o que outra conversa já mediu (limites e relatório da semana). */
+async function loadShared($: EngineInterface) {
+  const now = await $.clock.now()
+  const saved = (await $.store.get('limits')) as Limit[] | undefined
+  if (Array.isArray(saved)) {
+    // o guardado é sempre a leitura mais recente de qualquer conversa, esta inclusive
+    const list = saved.filter(l => isCurrent(l, now))
+    if (list.length > 0) await update($, limits, () => list)
+  }
+  const rep = (await $.store.get('week')) as WeekReport | undefined
+  const mine = await read($, week)
+  if (rep && typeof rep === 'object' && (!mine || rep.scannedAt > mine.scannedAt)) await update($, week, () => rep)
 }
 
 async function refresh($: EngineInterface) {
@@ -96,7 +120,10 @@ async function rescan($: EngineInterface) {
         void update($, scan, () => ({ done, of, isRunning: true }))
       }
     })
-    if (report) await update($, week, () => report)
+    if (report) {
+      await update($, week, () => report)
+      await $.store.set('week', report)
+    }
     await update($, scan, s => ({ ...s, isRunning: false }))
   } catch (err) {
     await update($, scan, s => ({ ...s, isRunning: false, error: String(err).slice(0, 200) }))
@@ -109,6 +136,10 @@ export const register: Register = on => {
       name: 'tokens',
       description: 'Abre o Raio-X de Tokens: limites, semana, pastas, chats e dicas',
     })
+    // a faixa já abre com os limites e a semana que outra conversa mediu
+    await loadShared($).catch(() => undefined)
+    // e acompanha o que as outras conversas medem, a cada minuto
+    $.clock.every(60_000, () => void loadShared($).catch(() => undefined))
     // a leitura dos históricos roda em segundo plano e se repete a cada 10 min
     $.clock.after(2_000, () => void rescan($))
     $.clock.every(10 * 60_000, () => void rescan($))
